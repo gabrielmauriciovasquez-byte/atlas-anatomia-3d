@@ -8,8 +8,8 @@
 <title>Atlas 3D de anatomía</title>
 <meta name="claude:search" content="Atlas de anatomía humana en 3D para estudiantes de Medicina: cuerpo completo con huesos, cartílagos, músculos, órganos, arterias, venas, sistema nervioso y sistema linfático que se puede rotar, acercar y desplazar en el centro de la página. Un panel lateral plegable permite elegir capas y buscar estructuras; al tocar una, una ficha lateral unida por una línea con flecha muestra su nombre, ubicación, función, características, estructuras vecinas y una ilustración generada del modelo. Incluye una biblioteca de 11 sistemas del cuerpo con 6 lecciones cada uno, tarjetas de memoria, un atlas con rótulos sobre el modelo y un perfil del estudiante con favoritos, listas de estudio, historial e insignias, práctica tipo quiz por regiones del cuerpo (cabeza y cuello, tronco, miembros superior e inferior) con experiencia, niveles y progreso guardado, y la interfaz se puede cambiar entre español, inglés, alemán y portugués. Similar a un visor de anatomía o atlas interactivo con gamificación.">
 <script>/* Precarga de lo primero que se ve (versión ligera de piel, huesos y músculos) mientras se descarga three.js. */
-(function(){var V="3",s="m";try{if(localStorage.getItem("atlas-sexo")==="f")s="f"}catch(e){}
-var L=["entries.json","geo_meta_lo.json","m_hueso_lo.bin","m_musculo_lo.bin",s==="f"?"m_piel_f_lo.bin":"m_piel_lo.bin"];if(s==="f")L.push("m_hueso_f_lo.bin");
+(function(){var V="3",X="bin",s="m";try{if(localStorage.getItem("atlas-sexo")==="f")s="f"}catch(e){}
+var L=["entries.json","geo_meta_lo.json","m_hueso_lo."+X,"m_musculo_lo."+X,(s==="f"?"m_piel_f_lo.":"m_piel_lo.")+X];if(s==="f")L.push("m_hueso_f_lo."+X);
 L.forEach(function(u){var l=document.createElement("link");l.rel="preload";l.as="fetch";l.crossOrigin="anonymous";l.href=u+"?v="+V;document.head.appendChild(l)})})();</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1124,7 +1124,7 @@ const trOK = s => !!(s && TR.T && TR.T[s]);
    Cada capa (sistema) se descarga solo cuando se activa. Primero llega la versión ligera (rápida) y,
    con calidad alta, la versión detallada se descarga después en segundo plano y sustituye a la ligera.
    Archivos binarios .bin (meshopt + gzip); una capa puede tener paquetes por sexo (p. ej. piel_f). */
-const VER = "3";
+const VER = "3", FMT = "bin"; // "txt" (base64) en la versión de artefacto de Claude, que no sirve .bin
 let decoder = null;
 async function getDecoder(){
   if (decoder) return decoder;
@@ -1158,13 +1158,17 @@ const sysOfB = b => b.replace(/_f$/, "");
 function bundlesOf(sys){ return Object.keys(META.layers).filter(b => sysOfB(b)===sys && (!META.layers[b].sex || META.layers[b].sex===state.sex)); }
 async function fetchBundle(b, q, fg){
   const info = (q==="hi" ? META_HI : META).layers[b], id = b + "|" + q;
-  DL[id] = {got:0, total:info.bytes, fg, sys:sysOfB(b)}; showProg();
+  DL[id] = {got:0, total:FMT==="txt" ? Math.ceil(info.bytes*4/3) : info.bytes, fg, sys:sysOfB(b)}; showProg();
   try {
-    const res = await fetch(`m_${b}${q==="hi" ? "" : "_lo"}.bin?v=${VER}`);
+    const res = await fetch(`m_${b}${q==="hi" ? "" : "_lo"}.${FMT}?v=${VER}`);
     if (!res.ok) throw new Error("HTTP " + res.status);
     const reader = res.body.getReader(), chunks = [];
     for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(value); DL[id].got += value.length; showProg(); }
-    const raw = new Uint8Array(await new Response(new Blob(chunks).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    let blob = new Blob(chunks);
+    if (FMT==="txt") { const b64 = (await blob.text()).trim(); let bin;
+      if (Uint8Array.fromBase64) bin = Uint8Array.fromBase64(b64); else { const s = atob(b64); bin = new Uint8Array(s.length); for (let i=0;i<s.length;i++) bin[i] = s.charCodeAt(i); }
+      blob = new Blob([bin]); }
+    const raw = new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
     return {raw, info};
   } finally { delete DL[id]; showProg(); }
 }
