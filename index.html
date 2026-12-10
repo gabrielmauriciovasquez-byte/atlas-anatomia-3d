@@ -486,6 +486,7 @@ function adapt(now){
   lastFrame = now;
 }
 function loop(now){
+  hlTick(now);
   if (anim) { needsRender = true; let k = EASE_IN_OUT(Math.min(1,(now-anim.t0)/600));
     controls.target.lerpVectors(anim.fromT, anim.toT, k);
     _sph.set(anim.fromS.radius * Math.pow(anim.ratio, k), anim.fromS.phi + anim.dPhi * k, anim.fromS.theta + anim.dTheta * k);
@@ -517,9 +518,31 @@ function applyMaterials(){
     m.visible = vis && op > 0.02;
     m.material.transparent = op < 1; m.material.opacity = op; m.material.depthWrite = op >= 1;
     m.renderOrder = op < 1 ? 1 : 0;
-    m.material.emissive.setHex(k===focus ? 0x4a1800 : 0x000000);
+    if (!m.userData.c0) m.userData.c0 = m.material.color.clone();
+    if (k===focus) { m.material.color.copy(HL_COL); m.material.emissive.copy(HL_EM); m.material.emissiveIntensity = 1; }
+    else { m.material.color.copy(m.userData.c0); m.material.emissive.setHex(0x000000); }
   }
+  setSelGhost(focus && meshes[focus] && meshes[focus].visible ? meshes[focus] : null);
   invalidate();
+}
+// Resaltado de la selección: color turquesa intenso con brillo propio, un destello al seleccionar
+// y una silueta translúcida que se ve aunque la estructura quede detrás de otras.
+const HL_COL = new THREE.Color("#00d69e").convertSRGBToLinear(), HL_EM = new THREE.Color("#00a87a").convertSRGBToLinear();
+const selGhost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color:0x00ffbf, transparent:true, opacity:0.5, toneMapped:false, depthTest:false, depthWrite:false, side:THREE.DoubleSide}));
+selGhost.renderOrder = 999; selGhost.visible = false; selGhost.matrixAutoUpdate = false; selGhost.raycast = () => {};
+let selGhostKey = null, hlPulse = 0; const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function setSelGhost(m){
+  if (!m) { selGhost.visible = false; selGhostKey = null; return; }
+  if (!selGhost.parent) scene.add(selGhost);
+  if (selGhostKey !== m.userData.key) { selGhost.geometry = m.geometry; selGhostKey = m.userData.key; hlPulse = performance.now(); }
+  m.updateWorldMatrix(true, false); selGhost.matrix.copy(m.matrixWorld); selGhost.visible = true;
+}
+function hlTick(now){
+  if (!hlPulse || !selGhostKey || !meshes[selGhostKey]) return;
+  const t = (now - hlPulse) / 1000, mat = meshes[selGhostKey].material;
+  if (t > 1.8 || REDUCED) { hlPulse = 0; mat.emissiveIntensity = 1; selGhost.material.opacity = 0.5; }
+  else { const w = 0.5 - 0.5 * Math.cos(t * Math.PI * 2 / 0.6); mat.emissiveIntensity = 1 + 1.6 * w; selGhost.material.opacity = 0.5 + 0.35 * w; }
+  needsRender = true;
 }
 function applyVis(){ applyMaterials(); renderList(); }
 
@@ -552,6 +575,7 @@ function drawThumb(k, cv){
   const cam = new THREE.PerspectiveCamera(32, W / H, 0.005, 20);
   cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c);
   const all = Object.values(meshes), saved = all.map(x => [x, x.visible, x.material, x.renderOrder]);
+  const gv = selGhost.visible; selGhost.visible = false;
   const em = m.material.emissive.getHex(), op = m.material.opacity, tr = m.material.transparent, dw = m.material.depthWrite;
   for (const x of all) {
     if (x===m) { x.visible = false; continue; }
@@ -569,7 +593,7 @@ function drawThumb(k, cv){
   const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(thumbRT, 0, 0, W, H, px);
   renderer.setRenderTarget(null); renderer.setClearColor(_cc, ca);
   for (const [x, v, mat, ro] of saved) { x.visible = v; x.material = mat; x.renderOrder = ro; }
-  m.material.emissive.setHex(em); m.material.opacity = op; m.material.transparent = tr; m.material.depthWrite = dw;
+  m.material.emissive.setHex(em); m.material.opacity = op; m.material.transparent = tr; m.material.depthWrite = dw; selGhost.visible = gv;
   const img = new ImageData(W, H), row = W * 4;
   for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * row, (H - y) * row), y * row);
   cv.getContext("2d").putImageData(img, 0, 0);
@@ -653,12 +677,12 @@ function pick(x, y){
   const saved = list.map(m => m.material);
   list.forEach((m, i) => { let pmat = m.userData.pick; if (!pmat) pmat = m.userData.pick = new THREE.MeshBasicMaterial({side:THREE.DoubleSide}); pmat.color.setHex(i + 1); m.material = pmat; });
   const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
-  renderer.getClearColor(_cc); const ca = renderer.getClearAlpha();
+  renderer.getClearColor(_cc); const ca = renderer.getClearAlpha(); const gv = selGhost.visible; selGhost.visible = false;
   camera.setViewOffset(W, H, Math.floor(x), Math.floor(y), 1, 1);
   renderer.setRenderTarget(pickRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera);
   renderer.readRenderTargetPixels(pickRT, 0, 0, 1, 1, pickPx);
   renderer.setRenderTarget(null); camera.clearViewOffset(); renderer.setClearColor(_cc, ca); renderer.toneMapping = tm;
-  list.forEach((m, i) => { m.material = saved[i]; }); off.forEach(m => { m.visible = true; });
+  list.forEach((m, i) => { m.material = saved[i]; }); off.forEach(m => { m.visible = true; }); selGhost.visible = gv;
   invalidate();
   const id = (pickPx[0] << 16) | (pickPx[1] << 8) | pickPx[2];
   return id ? list[id - 1] || null : null;
