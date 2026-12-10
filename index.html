@@ -169,8 +169,8 @@ main{flex:1;min-height:0;display:flex;justify-content:center;padding:0 max(2vw,1
 #list button:active{background:var(--panel)}
 #list button.on,#list button.on:active{background:var(--acc);color:#fff}
 #list button.off{opacity:.45}
-.qual{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
-.qual .seg{flex:0 0 170px}
+.qual{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
+.qual .seg{flex:1 1 240px}
 .about{padding:10px 16px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--mute);max-height:34%;overflow:auto;overscroll-behavior:contain}
 .about summary{font-weight:700;color:var(--ink);cursor:pointer;font-size:14px}
 .about a{color:inherit}
@@ -329,7 +329,7 @@ footer a{color:inherit}
   <div class="search"><input id="q" type="search" enterkeyhint="search" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Buscar (p. ej. fémur, hígado, deltoides)" aria-label="Buscar estructura"></div>
   <p class="lnote" id="lnote" hidden></p>
   <div id="list"></div>
-  <div class="qual"><span data-i="quality">Calidad gráfica</span><div class="seg" role="group" aria-label="Calidad gráfica" data-ia="quality"><button id="qHi" data-i="hi">Alta</button><button id="qLo" data-i="lo">Ligera</button></div></div>
+  <div class="qual"><span data-i="quality">Calidad gráfica</span><div class="seg" role="group" aria-label="Calidad gráfica" data-ia="quality"><button id="qHi" data-i="hi">Alta</button><button id="qLo" data-i="lo">Ligera</button><button id="qUl" data-i="ul">Muy ligera</button></div></div>
   <details class="about"><summary data-i="aboutS">Qué contiene este atlas</summary><div id="aboutTxt"></div></details>
 </aside>
 
@@ -457,8 +457,11 @@ const GPU = (() => { try { const c = document.createElement("canvas"), gl = c.ge
   const lc = gl.getExtension("WEBGL_lose_context"); if (lc) lc.loseContext(); return r; } catch(e) { return ""; } })();
 const weakGPU = /swiftshader|llvmpipe|software|basic render|mali|adreno|powervr|apple gpu|vivante|videocore|radeon\(tm\) graphics|vega \d+ graphics|radeon r\d/i.test(GPU) || (/intel/i.test(GPU) && !/\barc\b/i.test(GPU));
 const autoLite = matchMedia("(pointer: coarse)").matches || (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 || weakGPU;
-const LITE = pref ? pref === "ligera" : autoLite;
-const MAXDPR = LITE ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 2);
+// Equipos antiguos (gráficos Intel HD de generaciones anteriores, render por software, 2 núcleos o 2 GB): calidad «muy ligera».
+const oldGPU = /swiftshader|llvmpipe|software|basic render|intel\(r\) hd graphics(?! \d{3,}0)|hd graphics [2-5]\d{2,3}\b|gma|mali-[t4]|adreno \(tm\) [3-5]\d\d/i.test(GPU) || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2;
+const QUAL = ["alta","ligera","muy"].includes(pref) ? pref : (oldGPU ? "muy" : autoLite ? "ligera" : "alta");
+const LITE = QUAL !== "alta", ULTRA = QUAL === "muy";
+const MAXDPR = ULTRA ? Math.min(devicePixelRatio, 1) : LITE ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 2);
 let dpr = MAXDPR;
 /* ---------- 3D ---------- */
 const canvas = $("cv"), stage = $("stage");
@@ -488,7 +491,11 @@ const roL = new ResizeObserver(() => { $("lines").setAttribute("viewBox",`0 0 ${
 let anim = null;
 const _sph = new THREE.Spherical();
 controls.addEventListener("start", () => { anim = null; interacting = true; clearTimeout(dragT); if (LITE || slowMode) dragRes(true); });
-controls.addEventListener("end", () => { interacting = false; clearTimeout(dragT); dragT = setTimeout(() => { if (!interacting) dragRes(false); }, 350); });
+controls.addEventListener("end", () => { interacting = false; clearTimeout(dragT); dragT = setTimeout(() => { if (interacting) return;
+  // En ligera, la inercia se corta al soltar para no seguir dibujando decenas de fotogramas lentos.
+  if (LITE) { controls.enableDamping = false; controls.update(); controls.enableDamping = true; }
+  dragRes(false); }, LITE ? 300 : 350); });
+if (LITE) controls.dampingFactor = 0.18;
 function flyTo(target, dist, dir){
   const off = camera.position.clone().sub(controls.target);
   const fromS = new THREE.Spherical().setFromVector3(off);
@@ -511,23 +518,24 @@ const EASE_IN_OUT = cubicBezier(0.77, 0, 0.175, 1); // AUDIT.md: --ease-in-out (
 // Resolución adaptable: si los fotogramas seguidos van lentos, baja la densidad de píxeles (en ligera, hasta 0,75).
 // Mientras se gira o se mueve el modelo en un equipo lento, se dibuja a menos resolución y al soltar se vuelve a la nitidez normal.
 let lastFrame = 0, slow = 0, fast = 0, slowMode = false, interacting = false, dragLow = false, slowTold = false, dragT = 0;
-const MINDPR = LITE ? 0.75 : 1;
-window.atlasPerf = () => ({lite:LITE, gpu:GPU, dpr, pr:renderer.getPixelRatio(), slowMode}); // diagnóstico desde la consola
+const MINDPR = ULTRA ? 0.6 : LITE ? 0.75 : 1;
+let perfN = 0, lastDraw = 0, onScreen = true;
+if ("IntersectionObserver" in window) new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; if (onScreen) invalidate(); }).observe(canvas); window.atlasPerf = () => ({lite:LITE, gpu:GPU, dpr, pr:renderer.getPixelRatio(), slowMode, renders:perfN, mem:renderer.info.memory, tris:renderer.info.render.triangles}); // diagnóstico desde la consola
 function dragRes(on){ if (on === dragLow) return; dragLow = on; renderer.setPixelRatio(on ? Math.max(0.5, dpr * 0.6) : dpr); resize(); }
 function adapt(now){
   if (dragLow) { lastFrame = 0; return; }
   if (lastFrame) { const dt = now - lastFrame;
     if (dt > 26) { slow++; fast = 0; } else if (dt < 15) { fast++; slow = 0; }
     if (slow > 20 && dpr > MINDPR) { dpr = Math.max(MINDPR, dpr - 0.25); renderer.setPixelRatio(dpr); resize(); slow = 0; }
-    else if (slow > 20) { slowMode = true; slow = 0; if (!LITE && !slowTold) { slowTold = true; slowNote(); } }
+    else if (slow > 20) { slowMode = true; slow = 0; if (!ULTRA && !slowTold) { slowTold = true; slowNote(); } }
     else if (fast > 240 && dpr < MAXDPR) { dpr = Math.min(MAXDPR, dpr + 0.25); renderer.setPixelRatio(dpr); resize(); fast = 0; } }
   lastFrame = now;
 }
 // En calidad alta, si el equipo sigue lento, se ofrece pasar a ligera con un botón.
 function slowNote(){
   const el = document.createElement("div"); el.className = "slownote"; el.setAttribute("role", "status");
-  el.innerHTML = `<span>${esc(t("slowQ"))}</span><button class="go">${esc(t("slowGo"))}</button><button class="x" aria-label="${esc(t("close"))}">×</button>`;
-  el.querySelector(".go").onclick = () => setQ("ligera"); el.querySelector(".x").onclick = () => el.remove();
+  el.innerHTML = `<span>${esc(t(LITE ? "slowQ2" : "slowQ"))}</span><button class="go">${esc(t(LITE ? "slowGo2" : "slowGo"))}</button><button class="x" aria-label="${esc(t("close"))}">×</button>`;
+  el.querySelector(".go").onclick = () => setQ(LITE ? "muy" : "ligera"); el.querySelector(".x").onclick = () => el.remove();
   stage.appendChild(el);
 }
 function loop(now){
@@ -538,7 +546,8 @@ function loop(now){
     camera.position.setFromSpherical(_sph).add(controls.target);
     if (k>=1) anim=null; }
   controls.update();
-  if (needsRender) { needsRender = false; renderer.render(scene, camera); drawCallout(); drawLabels(); adapt(now); } else lastFrame = 0;
+  if (needsRender && (!onScreen || (ULTRA && now - lastDraw < 31))) { requestAnimationFrame(loop); return; } // fuera de la vista no se dibuja; en muy ligera, máximo ~30 fps
+  if (needsRender) { needsRender = false; lastDraw = now; perfN++; renderer.render(scene, camera); drawCallout(); drawLabels(); adapt(now); } else lastFrame = 0;
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
@@ -1273,7 +1282,8 @@ async function buildParts(sys, raw, info, upgrade){
     if (sys==="piel") Object.assign(opts,{roughness:0.6, sheen:0.4, sheenColor:new THREE.Color("#ffd9c4").convertSRGBToLinear()});
     if (LITE) { for (const k of ["clearcoat","clearcoatRoughness","sheen","sheenRoughness","sheenColor"]) delete opts[k]; }
     if (state.cut.v < 100) opts.side = THREE.DoubleSide;
-    const m = new THREE.Mesh(g, LITE ? new THREE.MeshStandardMaterial(opts) : new THREE.MeshPhysicalMaterial(opts));
+    // Muy ligera: iluminación por vértice (MeshLambert), mucho más barata para gráficas antiguas.
+    const m = new THREE.Mesh(g, ULTRA ? new THREE.MeshLambertMaterial({color:opts.color, side:opts.side}) : LITE ? new THREE.MeshStandardMaterial(opts) : new THREE.MeshPhysicalMaterial(opts));
     m.userData.key = p.key; meshes[p.key] = m; root.add(m);
   }
 }
@@ -1323,9 +1333,9 @@ async function boot(){
     maybeTour();
   } catch (err) { if (!loadFailed) progress(t("dataErr", {e:err.message})); }
 }
-$("qHi").setAttribute("aria-pressed", !LITE); $("qLo").setAttribute("aria-pressed", LITE);
+$("qHi").setAttribute("aria-pressed", QUAL==="alta"); $("qLo").setAttribute("aria-pressed", QUAL==="ligera"); $("qUl").setAttribute("aria-pressed", QUAL==="muy");
 const setQ = v => { try { localStorage.setItem("atlas-calidad", v); } catch(e) {} location.reload(); };
-$("qHi").onclick = () => { if (LITE) setQ("alta"); }; $("qLo").onclick = () => { if (!LITE) setQ("ligera"); };
+$("qHi").onclick = () => { if (QUAL!=="alta") setQ("alta"); }; $("qLo").onclick = () => { if (QUAL!=="ligera") setQ("ligera"); }; $("qUl").onclick = () => { if (QUAL!=="muy") setQ("muy"); };
 applyLang(); applyFS();
 boot();
 }

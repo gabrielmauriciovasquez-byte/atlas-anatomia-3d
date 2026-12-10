@@ -80,3 +80,12 @@ de:{slowQ:"Dein Gerät läuft in hoher Qualität langsam. Die leichte Qualität 
 pt:{slowQ:"O seu equipamento está lento na qualidade alta. A qualidade leve move-se com mais fluidez.",slowGo:"Usar leve"}};
 for (const [l, o] of Object.entries(A)) Object.assign(window.ATLAS_I18N[l] = window.ATLAS_I18N[l] || {}, o);
 })();
+
+/* Calidad «muy ligera» (diciembre de 2026). Inglés, alemán y portugués: traducción automática de Claude, sin revisión profesional. */
+(function(){ const A = {
+es:{ul:"Muy ligera",slowQ2:"Tu equipo sigue lento. La calidad «muy ligera» está pensada para computadoras antiguas.",slowGo2:"Usar muy ligera"},
+en:{ul:"Very light",slowQ2:"Your device is still slow. “Very light” quality is designed for older computers.",slowGo2:"Use very light"},
+de:{ul:"Sehr leicht",slowQ2:"Dein Gerät ist immer noch langsam. Die Qualität „Sehr leicht“ ist für ältere Computer gedacht.",slowGo2:"Sehr leicht verwenden"},
+pt:{ul:"Muito leve",slowQ2:"O seu equipamento continua lento. A qualidade «muito leve» foi pensada para computadores antigos.",slowGo2:"Usar muito leve"}};
+for (const [l, o] of Object.entries(A)) Object.assign(window.ATLAS_I18N[l] = window.ATLAS_I18N[l] || {}, o);
+})();
