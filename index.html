@@ -219,6 +219,10 @@ main{flex:1;min-height:0;display:flex;justify-content:center;padding:0 max(2vw,1
 .toast{position:absolute;left:50%;bottom:22px;transform:translate(-50%,12px);background:#10202af2;color:#fff;padding:10px 16px;border-radius:12px;font-weight:700;font-size:15px;opacity:0;pointer-events:none;transition:opacity 200ms,transform 200ms cubic-bezier(0.23,1,0.32,1);z-index:3;text-align:center;max-width:calc(100% - 32px)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .toast.up{background:var(--acc)}
+.slownote{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;box-shadow:0 8px 24px #0006;font-size:14.5px}
+.slownote button{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:6px 12px;font-size:14.5px}
+.slownote .go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.slownote .x{border:0;background:none;font-size:20px;padding:4px 10px}
 .alt{font-size:13px;color:var(--mute);margin-top:4px}
 .src{font-size:12px;color:var(--mute);font-style:italic;margin-top:4px}
 .lnote{font-size:12px;color:var(--mute);padding:4px 16px 0;margin:0}
@@ -447,13 +451,18 @@ document.addEventListener("keydown", e => { if (e.key==="Escape" && $("drawer").
 
 /* ---------- calidad: ligera en táctiles, alta en escritorio (se puede cambiar en el panel) ---------- */
 let pref = null; try { pref = localStorage.getItem("atlas-calidad"); } catch(e) {}
-const autoLite = matchMedia("(pointer: coarse)").matches || (navigator.deviceMemory || 8) <= 2;
+// Tarjeta gráfica poco potente (integradas de Intel o AMD, móviles, render por software): calidad ligera por defecto.
+const GPU = (() => { try { const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl"); if (!gl) return "";
+  const ext = gl.getExtension("WEBGL_debug_renderer_info"), r = String((ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "");
+  const lc = gl.getExtension("WEBGL_lose_context"); if (lc) lc.loseContext(); return r; } catch(e) { return ""; } })();
+const weakGPU = /swiftshader|llvmpipe|software|basic render|mali|adreno|powervr|apple gpu|vivante|videocore|radeon\(tm\) graphics|vega \d+ graphics|radeon r\d/i.test(GPU) || (/intel/i.test(GPU) && !/\barc\b/i.test(GPU));
+const autoLite = matchMedia("(pointer: coarse)").matches || (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4 || weakGPU;
 const LITE = pref ? pref === "ligera" : autoLite;
-const MAXDPR = LITE ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2);
+const MAXDPR = LITE ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 2);
 let dpr = MAXDPR;
 /* ---------- 3D ---------- */
 const canvas = $("cv"), stage = $("stage");
-const renderer = new THREE.WebGLRenderer({canvas, antialias:!LITE, alpha:true, powerPreference:"high-performance"});
+const renderer = new THREE.WebGLRenderer({canvas, antialias:!LITE, alpha:true, powerPreference:"high-performance", precision: LITE ? "mediump" : "highp"});
 renderer.setPixelRatio(dpr);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -478,7 +487,8 @@ const roL = new ResizeObserver(() => { $("lines").setAttribute("viewBox",`0 0 ${
 
 let anim = null;
 const _sph = new THREE.Spherical();
-controls.addEventListener("start", () => { anim = null; });
+controls.addEventListener("start", () => { anim = null; interacting = true; clearTimeout(dragT); if (LITE || slowMode) dragRes(true); });
+controls.addEventListener("end", () => { interacting = false; clearTimeout(dragT); dragT = setTimeout(() => { if (!interacting) dragRes(false); }, 350); });
 function flyTo(target, dist, dir){
   const off = camera.position.clone().sub(controls.target);
   const fromS = new THREE.Spherical().setFromVector3(off);
@@ -498,15 +508,27 @@ function cubicBezier(x1, y1, x2, y2){
     let lo=0, hi=1, t=x; for (let i=0;i<30;i++){ if (sx(t)<x) lo=t; else hi=t; t=(lo+hi)/2; } return sy(t); };
 }
 const EASE_IN_OUT = cubicBezier(0.77, 0, 0.175, 1); // AUDIT.md: --ease-in-out (movimiento en pantalla)
-// Resolución adaptable (solo en calidad ligera): si los fotogramas seguidos van lentos, baja la densidad de píxeles.
-let lastFrame = 0, slow = 0, fast = 0;
+// Resolución adaptable: si los fotogramas seguidos van lentos, baja la densidad de píxeles (en ligera, hasta 0,75).
+// Mientras se gira o se mueve el modelo en un equipo lento, se dibuja a menos resolución y al soltar se vuelve a la nitidez normal.
+let lastFrame = 0, slow = 0, fast = 0, slowMode = false, interacting = false, dragLow = false, slowTold = false, dragT = 0;
+const MINDPR = LITE ? 0.75 : 1;
+window.atlasPerf = () => ({lite:LITE, gpu:GPU, dpr, pr:renderer.getPixelRatio(), slowMode}); // diagnóstico desde la consola
+function dragRes(on){ if (on === dragLow) return; dragLow = on; renderer.setPixelRatio(on ? Math.max(0.5, dpr * 0.6) : dpr); resize(); }
 function adapt(now){
-  if (!LITE) return;
+  if (dragLow) { lastFrame = 0; return; }
   if (lastFrame) { const dt = now - lastFrame;
     if (dt > 26) { slow++; fast = 0; } else if (dt < 15) { fast++; slow = 0; }
-    if (slow > 20 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); renderer.setPixelRatio(dpr); resize(); slow = 0; }
+    if (slow > 20 && dpr > MINDPR) { dpr = Math.max(MINDPR, dpr - 0.25); renderer.setPixelRatio(dpr); resize(); slow = 0; }
+    else if (slow > 20) { slowMode = true; slow = 0; if (!LITE && !slowTold) { slowTold = true; slowNote(); } }
     else if (fast > 240 && dpr < MAXDPR) { dpr = Math.min(MAXDPR, dpr + 0.25); renderer.setPixelRatio(dpr); resize(); fast = 0; } }
   lastFrame = now;
+}
+// En calidad alta, si el equipo sigue lento, se ofrece pasar a ligera con un botón.
+function slowNote(){
+  const el = document.createElement("div"); el.className = "slownote"; el.setAttribute("role", "status");
+  el.innerHTML = `<span>${esc(t("slowQ"))}</span><button class="go">${esc(t("slowGo"))}</button><button class="x" aria-label="${esc(t("close"))}">×</button>`;
+  el.querySelector(".go").onclick = () => setQ("ligera"); el.querySelector(".x").onclick = () => el.remove();
+  stage.appendChild(el);
 }
 function loop(now){
   hlTick(now);

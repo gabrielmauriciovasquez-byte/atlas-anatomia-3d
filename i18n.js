@@ -71,3 +71,12 @@ pt:'<p><b>Vista feminina (atualizada):</b> a pele, a pelve (ossos do quadril, sa
 const X = {es:["; en los órganos femeninos, de 1 a 4 cm",""], en:["; 1–4 cm for the female organs",""], de:["; 1–4 cm bei den weiblichen Organen",""], pt:["; 1–4 cm nos órgãos femininos",""]};
 for (const [l, p] of Object.entries(P)) { let a = window.ATLAS_ABOUT[l] || ""; a = a.split(X[l][0]).join(X[l][1]); window.ATLAS_ABOUT[l] = p + a; }
 })();
+
+/* Aviso de equipo lento (diciembre de 2026). Inglés, alemán y portugués: traducción automática de Claude, sin revisión profesional. */
+(function(){ const A = {
+es:{slowQ:"Tu equipo va lento con la calidad alta. La calidad ligera se mueve con más fluidez.",slowGo:"Usar ligera"},
+en:{slowQ:"Your device is running slowly in high quality. Light quality moves more smoothly.",slowGo:"Use light"},
+de:{slowQ:"Dein Gerät läuft in hoher Qualität langsam. Die leichte Qualität bewegt sich flüssiger.",slowGo:"Leicht verwenden"},
+pt:{slowQ:"O seu equipamento está lento na qualidade alta. A qualidade leve move-se com mais fluidez.",slowGo:"Usar leve"}};
+for (const [l, o] of Object.entries(A)) Object.assign(window.ATLAS_I18N[l] = window.ATLAS_I18N[l] || {}, o);
+})();
