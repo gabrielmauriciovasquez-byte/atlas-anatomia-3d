@@ -439,7 +439,8 @@ $("list").addEventListener("click", async e => {
 });
 
 /* ---------- panel ---------- */
-function setDrawer(open){ $("drawer").classList.toggle("open", open); $("tab").setAttribute("aria-expanded", open); $("tab").setAttribute("aria-label", t(open ? "closeD" : "openD")); placeCard(true); }
+function setDrawer(open){ $("drawer").classList.toggle("open", open); $("tab").setAttribute("aria-expanded", open); $("tab").setAttribute("aria-label", t(open ? "closeD" : "openD")); placeCard(true);
+  if (document.getElementById("tourWrap")) { tourDraw(); setTimeout(() => { if (document.getElementById("tourWrap")) tourDraw(); }, 340); } }
 $("tab").addEventListener("click", () => setDrawer(!$("drawer").classList.contains("open")));
 $("tab2").addEventListener("click", () => { setDrawer(true); $("tab").focus({preventScroll:true}); });
 document.addEventListener("keydown", e => { if (e.key==="Escape" && $("drawer").classList.contains("open")) setDrawer(false); });
@@ -1097,7 +1098,7 @@ document.addEventListener("keydown", e => { if (e.key==="Escape" && !$("drawer")
 const TOUR = [
   {sel:null, k:"tw"},
   {sel:["#cv"], k:"t3d", pad:-8},
-  {sel:["#tab2","#tab"], k:"tLay"},
+  {sel:["#tab2","#tab"], open:"#drawer.open", k:"tLay"},
   {sel:[".side"], k:"tSex"},
   {sel:["#t-quiz"], k:"tQuiz"},
   {sel:["#t-lib"], k:"tLib"},
@@ -1115,7 +1116,12 @@ function tourDraw(){
   if (!el) { hole.classList.add("c"); Object.assign(hole.style, {left:vw/2+"px", top:vh/2+"px", width:"0px", height:"0px"});
     box.style.left = Math.max(12, (vw - box.offsetWidth)/2) + "px"; box.style.top = Math.max(12, (vh - box.offsetHeight)/2) + "px"; return; }
   el.scrollIntoView({block:"nearest", behavior:"auto"});
-  const r = el.getBoundingClientRect(), pad = st.pad ?? 6;
+  let r = el.getBoundingClientRect(); const pad = st.pad ?? 6;
+  // Paso del panel: si el panel está abierto, el recuadro se agranda a su contorno (junto con la pestaña); al cerrarlo vuelve a la pestaña.
+  const op = st.open && document.querySelector(st.open);
+  if (op) { const cur = op.getBoundingClientRect(), fl = innerWidth - op.offsetWidth, dx = fl - cur.left; // posición final del panel, aunque aún se esté deslizando
+    const a = {left:fl, top:cur.top, right:fl + op.offsetWidth, bottom:cur.bottom}, b = op.contains(el) ? {left:r.left + dx, top:r.top, right:r.right + dx, bottom:r.bottom} : r; const L = Math.min(a.left, b.left), T = Math.min(a.top, b.top), R = Math.max(a.right, b.right), B = Math.max(a.bottom, b.bottom); r = {left:L, top:T, right:R, bottom:B, width:R - L, height:B - T}; }
+  else if (st.open && $("drawer").contains(el)) { const dx = innerWidth - $("drawer").getBoundingClientRect().left; r = {left:r.left + dx, top:r.top, right:r.right + dx, bottom:r.bottom, width:r.width, height:r.height}; }
   const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad), w = Math.min(vw - 8, r.width + pad*2), h = Math.min(vh - 8, r.height + pad*2);
   hole.classList.remove("c"); Object.assign(hole.style, {left:x+"px", top:y+"px", width:w+"px", height:h+"px"});
   const bw = box.offsetWidth, bh = box.offsetHeight;
