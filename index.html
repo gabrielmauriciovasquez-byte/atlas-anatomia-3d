@@ -897,6 +897,7 @@ function setMode(m){
   if (m!=="lib") libClear(); else { renderLib(); $("hint").hidden = true; }
   state.isolate = false; select(null);
   if (m==="quiz") { newQ(); $("hint").hidden = true; } else { state.q=null; applyVis(); }
+  if (document.getElementById("tourWrap")) requestAnimationFrame(() => { if (document.getElementById("tourWrap")) tourDraw(); });
 }
 $("t-exp").onclick = () => setMode("exp"); $("t-quiz").onclick = () => setMode("quiz"); $("t-lib").onclick = () => setMode("lib");
 $("m1").onclick = () => { state.qType=1; $("m1").setAttribute("aria-pressed",true); $("m2").setAttribute("aria-pressed",false); newQ(); };
@@ -1100,8 +1101,8 @@ const TOUR = [
   {sel:["#cv"], k:"t3d", pad:-8},
   {sel:["#tab2","#tab"], open:"#drawer.open", k:"tLay"},
   {sel:[".side"], k:"tSex"},
-  {sel:["#t-quiz"], k:"tQuiz"},
-  {sel:["#t-lib"], k:"tLib"},
+  {sel:["#t-quiz"], open:"#pQuiz:not([hidden])", k:"tQuiz"},
+  {sel:["#t-lib"], open:"#lib:not([hidden])", k:"tLib"},
   {sel:["#lvl"], k:"tPf"},
   {sel:["#help"], k:"tEnd"}
 ];
@@ -1119,7 +1120,8 @@ function tourDraw(){
   let r = el.getBoundingClientRect(); const pad = st.pad ?? 6;
   // Paso del panel: si el panel está abierto, el recuadro se agranda a su contorno (junto con la pestaña); al cerrarlo vuelve a la pestaña.
   const op = st.open && document.querySelector(st.open);
-  if (op) { const cur = op.getBoundingClientRect(), fl = innerWidth - op.offsetWidth, dx = fl - cur.left; // posición final del panel, aunque aún se esté deslizando
+  if (op && op.id !== "drawer") { const a = op.getBoundingClientRect(), b = r; const L = Math.min(a.left, b.left), T = Math.min(a.top, b.top), R = Math.max(a.right, b.right), B = Math.max(a.bottom, b.bottom); r = {left:L, top:T, right:R, bottom:B, width:R - L, height:B - T}; }
+  else if (op) { const cur = op.getBoundingClientRect(), fl = innerWidth - op.offsetWidth, dx = fl - cur.left; // posición final del panel, aunque aún se esté deslizando
     const a = {left:fl, top:cur.top, right:fl + op.offsetWidth, bottom:cur.bottom}, b = op.contains(el) ? {left:r.left + dx, top:r.top, right:r.right + dx, bottom:r.bottom} : r; const L = Math.min(a.left, b.left), T = Math.min(a.top, b.top), R = Math.max(a.right, b.right), B = Math.max(a.bottom, b.bottom); r = {left:L, top:T, right:R, bottom:B, width:R - L, height:B - T}; }
   else if (st.open && $("drawer").contains(el)) { const dx = innerWidth - $("drawer").getBoundingClientRect().left; r = {left:r.left + dx, top:r.top, right:r.right + dx, bottom:r.bottom, width:r.width, height:r.height}; }
   const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad), w = Math.min(vw - 8, r.width + pad*2), h = Math.min(vh - 8, r.height + pad*2);
